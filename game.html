@@ -1,0 +1,1352 @@
+
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>多邊形戰士 v7 FINAL</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root{--bg:#0b1220;--card:rgba(255,255,255,0.04);--accent:#2b6cb0;--muted:#cfe6ff}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--muted);font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+  .center{display:flex;align-items:center;justify-content:center}
+  #startScreen{min-height:100vh; padding:28px; box-sizing:border-box}
+  .panel{background:var(--card); padding:12px;border-radius:10px; margin:8px}
+  select{padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.12);background:#0f1a2a;color:#fff;font-size:15px}
+  button{padding:10px 14px;background:var(--accent);color:#fff;border:0;border-radius:8px;cursor:pointer}
+  #gameUI{display:none; padding:8px}
+  #canvas{display:block;margin:12px auto;border-radius:8px;background:#eaf3ff; box-shadow:0 6px 18px rgba(0,0,0,0.45)}
+  .bar{width:260px;height:14px;background:#ffffff22;border:1px solid #ffffff33;border-radius:6px;overflow:hidden;margin:6px 0}
+  .bar > i{display:block;height:100%;width:100%;}
+.bar > i.hp{background:#e74c3c}
+.bar > i.mp{background:#3498db}
+  #attackBtns{position:fixed;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px;z-index:300}
+  #attackBtns button{width:120px;font-weight:bold}
+  #introScreen{display:none; position:fixed; inset:0; background:linear-gradient(180deg,#08101a,#021022); color:#e6eef8; z-index:200; padding:28px; box-sizing:border-box; overflow:auto}
+  .intro-flex{display:flex; gap:24px; align-items:flex-start; max-width:1100px; margin:20px auto;}
+  .intro-card{flex:1; background:rgba(255,255,255,0.03); padding:16px; border-radius:8px;}
+  .vs{width:48px; display:flex; align-items:center; justify-content:center; color:#9fb7ff; font-weight:bold; font-size:20px}
+  #log{position:fixed;left:10px;bottom:10px;max-width:420px;font-size:13px;color:#cfe6ff;white-space:pre-line;text-align:left;z-index:20}
+  #hint{position:fixed;left:50%;transform:translateX(-50%);top:10px;font-size:14px;color:#cfe6ff;z-index:30}
+  /* make selects visible in dark bg */
+  select option{background:#0f1a2a;color:#fff}
+  /* responsive tweaks */
+  @media(max-width:720px){
+    #attackBtns button{width:90px}
+    .intro-flex{flex-direction:column}
+  }
+
+#log{display:none !important;}
+</style>
+</head>
+<body>
+<!-- Start / selection screen -->
+<div id="startScreen" class="center">
+  <div style="max-width:900px;width:100%">
+    <div class="panel center" style="flex-direction:column">
+      <h1 style="margin:6px 0 10px 0;color:#fff">多邊形戰士</h1>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center">
+        <div>玩家：<select id="playerSelect" aria-label="玩家選單"></select></div>
+        <div>Boss：<select id="bossSelect" aria-label="Boss 選單"></select></div>
+        <div><button id="startBtn">開始遊戲（顯示介紹）</button></div>
+      </div>
+      <div style="margin-top:12px;color:#cfe6ff;font-size:13px">選好角色與對手後，按「開始遊戲」查看介紹，按 Enter 進入戰鬥。</div>
+    </div>
+  </div>
+</div>
+
+<!-- Intro screen: shows player and boss info + small icon -->
+<div id="introScreen" aria-hidden="true">
+  <div class="intro-flex">
+    <div class="intro-card">
+      <h2 id="introPlayerName"></h2>
+      <canvas id="introPlayerCanvas" width="280" height="160" style="display:block;margin-bottom:8px"></canvas>
+      <div id="introPlayerDesc"></div>
+    </div>
+    <div class="vs">VS</div>
+    <div class="intro-card">
+      <h2 id="introBossName"></h2>
+      <canvas id="introBossCanvas" width="280" height="160" style="display:block;margin-bottom:8px"></canvas>
+      <div id="introBossDesc"></div>
+    </div>
+  </div>
+  <div style="text-align:center;margin-top:14px;color:#bfe0ff">按 <strong>Enter</strong> 開始遊戲 / 按 <strong>Esc</strong> 返回選單</div>
+</div>
+
+<!-- Game UI -->
+<div id="gameUI">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 18px;">
+    <div class="panel" style="width:300px">
+      <div class="bar"><i id="playerHP" style="width:100%"></i></div>
+      <div class="bar"><i id="playerMP" style="width:100%"></i></div>
+    </div>
+    <div class="panel" style="width:300px;text-align:right">
+      <div class="bar"><i id="bossHP" style="width:100%"></i></div>
+      <div class="bar"><i id="bossMP" style="width:100%"></i></div>
+    </div>
+  </div>
+  <canvas id="canvas" width="1000" height="600"></canvas>
+  <div id="log"></div>
+</div>
+
+<!-- Touch / click buttons -->
+<div id="attackBtns" aria-hidden="false" style="display:none">
+  <button id="btnAttack">普攻</button>
+  <button id="btnSkillQ">技能 Q</button>
+  <button id="btnSkillE">大招 E</button>
+</div>
+
+<script>
+/* v7 FINAL - Consolidated, cleaned and with working buttons & intro screen
+   Features: select visible, intro screen with icons, attack/skill buttons wired,
+   jump/physics tuned (JUMP_MULT), per-character skills, basic boss AI.
+*/
+
+// --- Data ---
+const characters = {
+  "一條線":   {hp:100, mp:50,  speed:140, jumpPower:12, maxJumps:2, attack:{dmg:10,range:140,cd:0.45}, shape:"line"},
+  "三角形刺客": {hp:200, mp:60,  speed:140, jumpPower:14, maxJumps:2, attack:{dmg:30,range:120,cd:0.45}, shape:"triangle_r"},
+  "四邊形戰士": {hp:300, mp:80,  speed:110, jumpPower:12, maxJumps:1, attack:{dmg:25,range:100,cd:0.8}, shape:"square"},
+  "五邊形法師": {hp:600, mp:100, speed:90,  jumpPower:10, maxJumps:1, attack:{dmg:30,range:140,cd:1.0}, shape:"pentagon"},
+  "六邊形遊俠": {hp:700, mp:90,  speed:120, jumpPower:16, maxJumps:2, attack:{dmg:50,range:130,cd:0.9}, shape:"hexagon"},
+  "八邊形騎士": {hp:850, mp:120, speed:80,  jumpPower:8,  maxJumps:1, attack:{dmg:40,range:110,cd:1.2}, shape:"octagon"},
+  "十二邊形":   {hp:900, mp:130, speed:110, jumpPower:14, maxJumps:2, attack:{dmg:30,range:160,cd:1.0}, shape:"dodecagon"},
+  "圓形術士":   {hp:1200,mp:200, speed:80,  jumpPower:10, maxJumps:1, attack:{dmg:50,range:200,cd:1.0}, shape:"circle"}
+};
+
+const bosses = {
+  "牡羊座": {hp:500, mp:100, speed:120, jumpPower:12, maxJumps:1, attack:{dmg:40,range:120,cd:0.9}, skill:{name:"衝刺",dmg:100,cd:8}, ult:{name:"烈焰風暴",dmgPerSec:80,duration:3,cd:30}, shape:"triangle_r"},
+  "雙子座": {hp:550, mp:120, speed:110, jumpPower:14, maxJumps:2, attack:{dmg:30,range:140,cd:1.0}, skill:{name:"複製",dmg:0,cd:15}, ult:{name:"幻象風暴",dmg:60,count:5,cd:25}, shape:"square"},
+  "巨蟹座": {hp:800, mp:80,  speed:70,  jumpPower:10, maxJumps:1, attack:{dmg:35,range:100,cd:1.0}, skill:{name:"巨螯",dmg:100,cd:12}, ult:{name:"巖裂",dmg:150,cd:30}, shape:"hexagon"},
+  "獅子座": {hp:650, mp:110, speed:110, jumpPower:14, maxJumps:1, attack:{dmg:40,range:110,cd:1.0}, skill:{name:"咆哮",dmg:90,cd:15}, ult:{name:"榮耀突擊",dmg:200,cd:30}, shape:"octagon"},
+  "處女座": {hp:550, mp:90,  speed:95,  jumpPower:12, maxJumps:1, attack:{dmg:30,range:140,cd:1.0}, skill:{name:"淨化毒區",dmgPerSec:40,duration:3,cd:12}, ult:{name:"哈迪斯衝擊",dmg:200,cd:25}, shape:"pentagon"},
+  "天蠍座": {hp:450, mp:70,  speed:160, jumpPower:16, maxJumps:2, attack:{dmg:25,range:100,cd:0.6}, skill:{name:"毒刺",dmg:60,cd:10}, ult:{name:"暗影突襲",dmg:200,cd:30}, shape:"triangle_r"},
+  "雙魚座": {hp:700, mp:140, speed:95,  jumpPower:12, maxJumps:1, attack:{dmg:25,range:140,cd:0.8}, skill:{name:"魚尾",dmg:80,cd:12}, ult:{name:"深海怒濤",dmgPerSec:50,duration:3,cd:30}, shape:"circle"},
+  "宙斯":   {hp:1000,mp:200, speed:120, jumpPower:14, maxJumps:1, attack:{dmg:45,range:220,cd:1.0}, skill:{name:"雷擊",dmg:120,cd:10}, ult:{name:"天降雷神",dmgPerSec:80,duration:4,cd:40}, shape:"dodecagon"}
+};
+
+// --- Canvas & state ---
+const canvas = document.getElementById('canvas'), ctx = canvas.getContext('2d');
+const WIDTH = canvas.width, HEIGHT = canvas.height, GROUND_Y = HEIGHT - 60;
+let player=null, boss=null, gameRunning=false, last=performance.now();
+let keys={}, mouse={down:false};
+const GRAVITY = 2000;
+const JUMP_MULT = 42; // higher jump as requested
+
+// --- UI elements ---
+const pSel = document.getElementById('playerSelect'), bSel = document.getElementById('bossSelect');
+Object.keys(characters).forEach(k=>{ const o=document.createElement('option'); o.value=k; o.textContent=k; pSel.appendChild(o); });
+Object.keys(bosses).forEach(k=>{ const o=document.createElement('option'); o.value=k; o.textContent=k; bSel.appendChild(o); });
+pSel.value="三角形刺客"; bSel.value="雙子座";
+
+// --- Input handling ---
+let inputState = { jumpBuffer:0, coyoteTime:0, lastAttackTime:0 };
+window.addEventListener('keydown', e=>{
+  keys[e.key.toLowerCase()] = true;
+  if(e.key === 'Escape'){
+    if(window.introVisible){ hideIntroAndAbort(); }
+    else if(gameRunning){ stopGame(); }
+  }
+  if(e.key === ' '){ inputState.jumpBuffer = 0.14; e.preventDefault(); }
+  if(e.key.toLowerCase() === 'q'){ if(gameRunning) tryUseSkill(player); e.preventDefault(); }
+  if(e.key.toLowerCase() === 'e'){ if(gameRunning) tryUseUlt(player); e.preventDefault(); }
+  if(e.key === 'Enter' && window.introVisible){ hideIntroAndStart(); }
+});
+window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()] = false; });
+canvas.addEventListener('mousedown', ()=>{ mouse.down = true; });
+canvas.addEventListener('mouseup', ()=>{ mouse.down = false; });
+
+// --- Pools ---
+class Pool{ constructor(createFn,size=100){ this.createFn=createFn; this.pool=[]; for(let i=0;i<size;i++) this.pool.push(this.createFn()); } acquire(){ return this.pool.length?this.pool.pop():this.createFn(); } release(obj){ this.pool.push(obj); } }
+function createParticle(){ return {alive:false,x:0,y:0,vx:0,vy:0,life:0,size:2,color:'#000'}; }
+const particlePool = new Pool(createParticle,220); let activeParticles=[];
+function createProjectile(){ return {alive:false,x:0,y:0,vx:0,vy:0,life:0,dmg:0,owner:null,radius:6,tag:null}; }
+const projPool = new Pool(createProjectile,80); let activeProjectiles=[];
+
+// spawn helpers
+function spawnParticles({x,y,count=8,speed=220,life=0.6,color='#f55',size=2}){
+  for(let i=0;i<count;i++){ if(activeParticles.length>=180) break; const p = particlePool.acquire(); const ang = Math.random()*Math.PI*2; const spd = speed * (0.3 + Math.random()*0.7); p.x=x; p.y=y; p.vx = Math.cos(ang)*spd; p.vy = Math.sin(ang)*spd*0.6; p.life = life*(0.7+Math.random()*0.6); p.size = size*(0.6+Math.random()*1.2); p.color=color; p.alive=true; activeParticles.push(p); }
+}
+function spawnProjectile({x,y,vx,vy,dmg,owner,life=2.0,radius=6,tag=null}){
+  if(activeProjectiles.length >= 80) return null;
+  const b = projPool.acquire();
+  b.x = x; b.y = y; b.vx = vx; b.vy = vy; b.life = life; b.dmg = dmg; b.owner = owner; b.radius = radius; b.alive = true; b.tag = tag;
+  activeProjectiles.push(b); return b;
+}
+
+// --- Feedback ---
+let screenShake = { intensity:0, decay:12, max:8 };
+let hitFlash = { alpha:0, decay:6 };
+function addShake(amount){ screenShake.intensity = Math.min(screenShake.max, screenShake.intensity + amount); }
+function flashHit(amount){ hitFlash.alpha = Math.min(0.9, hitFlash.alpha + amount); }
+
+// --- Entities ---
+function makeEntity(cfg,name,isPlayer){ return {
+  name, cfg, x:isPlayer?120:820, y:GROUND_Y-30, vx:0, vy:0, width:36, height:36, facing:1,
+  hp:cfg.hp, maxHp:cfg.hp, mp:cfg.mp||Math.floor(cfg.hp*0.2), maxMp:cfg.mp||Math.floor(cfg.hp*0.2),
+  jumps:0, attackTimer:0, skill:{phase:'ready',cooldown:0}, ult:{phase:'ready',cooldown:0},
+  shape:cfg.shape, aiTimer:0, aiState:'idle', aiStateTimer:0, attackCooldownMod:1,
+  visual:{squash:0,bob:0}
+}; }
+
+// --- Start / Stop / UI ---
+document.getElementById('startBtn').addEventListener('click', ()=>{ showIntroScreen(); });
+const attackBtns = document.getElementById('attackBtns'); const btnAttack = document.getElementById('btnAttack'); const btnQ = document.getElementById('btnSkillQ'); const btnE = document.getElementById('btnSkillE');
+btnAttack.addEventListener('click', ()=>{ if(gameRunning) doBasicAttack(); });
+btnQ.addEventListener('click', ()=>{ if(gameRunning) tryUseSkill(player); });
+btnE.addEventListener('click', ()=>{ if(gameRunning) tryUseUlt(player); });
+
+function startGame(){
+  document.getElementById('introScreen').style.display='none'; window.introVisible=false;
+  document.getElementById('startScreen').style.display='none'; document.getElementById('gameUI').style.display='block'; attackBtns.style.display='flex';
+  player = makeEntity(characters[pSel.value], pSel.value, true);
+  boss = makeEntity(bosses[bSel.value], bSel.value, false);
+  boss.x = Math.max(600, Math.min(canvas.width-60, boss.x));
+  activeParticles.length = 0; activeProjectiles.length = 0; effects.length = 0;
+  gameRunning = true; last = performance.now();
+  inputState.jumpBuffer = 0; inputState.coyoteTime = 0; inputState.lastAttackTime = -999;
+  log(`開始：${player.name} vs ${boss.name}`);
+  requestAnimationFrame(loop);
+}
+function stopGame(){
+  gameRunning=false; document.getElementById('gameUI').style.display='none'; document.getElementById('startScreen').style.display='flex'; attackBtns.style.display='none';
+  log('返回開始畫面');
+}
+
+// --- Basic attack wiring (works with button & mouse) ---
+
+// --- BEGIN injected melee & SAT collision code (v8) ---
+// Minimal SAT collision helpers for convex polygons & circle support
+function dot(a,b){return a.x*b.x + a.y*b.y;}
+function sub(a,b){return {x:a.x-b.x, y:a.y-b.y};}
+function perp(a){return {x:-a.y, y:a.x};}
+
+function projectPolygon(axis, points){
+  let min = dot(axis, points[0]), max = min;
+  for(let i=1;i<points.length;i++){ const p = dot(axis, points[i]); if(p < min) min = p; if(p > max) max = p; }
+  return {min, max};
+}
+function overlapIntervals(a, b){ return !(a.max < b.min || b.max < a.min); }
+
+function polygonAxes(points){
+  const axes = [];
+  for(let i=0;i<points.length;i++){
+    const p1 = points[i], p2 = points[(i+1)%points.length];
+    const edge = sub(p2,p1);
+    const axis = perp(edge);
+    // normalize axis to avoid large numbers
+    const len = Math.hypot(axis.x, axis.y) || 1;
+    axes.push({x:axis.x/len, y:axis.y/len});
+  }
+  return axes;
+}
+
+function polygonsIntersect(aPts, bPts){
+  const axesA = polygonAxes(aPts);
+  const axesB = polygonAxes(bPts);
+  for(const ax of axesA.concat(axesB)){
+    const pa = projectPolygon(ax, aPts);
+    const pb = projectPolygon(ax, bPts);
+    if(!overlapIntervals(pa,pb)) return false;
+  }
+  return true;
+}
+
+// circle-polygon collision: project polygon points and circle center onto axes of polygon
+function circlePolygonIntersect(circle, polyPts){
+  // axes are polygon normals
+  const axes = polygonAxes(polyPts);
+  for(const ax of axes){
+    const proj = projectPolygon(ax, polyPts);
+    const centerProj = dot(ax, {x:circle.x, y:circle.y});
+    if(centerProj + circle.r < proj.min || centerProj - circle.r > proj.max) return false;
+  }
+  return true;
+}
+
+// build regular polygon points relative to entity center
+function buildRegularPolygon(cx, cy, sides, radius){
+  const pts = [];
+  for(let i=0;i<sides;i++){
+    const a = (Math.PI*2/sides)*i - Math.PI/2;
+    pts.push({x: cx + Math.cos(a)*radius, y: cy + Math.sin(a)*radius});
+  }
+  return pts;
+}
+
+// build rectangle hitbox for "line" style (thin rectangle centered on entity)
+function buildLineRect(cx, cy, w, h, facing){
+  // w half-width along x, h half-height along y; facing used to offset
+  const pts = [
+    {x: cx - w, y: cy - h},
+    {x: cx + w, y: cy - h},
+    {x: cx + w, y: cy + h},
+    {x: cx - w, y: cy + h}
+  ];
+  return pts;
+}
+
+// helper to get hitbox for an entity (convex polygon or circle)
+function getHitboxForEntity(e){
+  const cx = e.x + e.width/2;
+  const cy = e.y + e.height/2;
+  const size = 18; // base size used earlier
+  const scale = 1.0;
+  const radius = size * scale * 1.1;
+  if(e.shape === 'circle'){
+    return {type:'circle', x:cx, y:cy, r: radius};
+  }
+  if(e.shape === 'line'){
+    // thin long rectangle fix for one-line shape
+    const w = size * 0.3; const h = size * 3.0;
+    return {type:'poly', pts: buildLineRect(cx, cy, w, h, e.facing)};
+  }
+  // polygons: determine sides
+  let sides = 4;
+  if(e.shape==='triangle' || e.shape==='triangle_r') sides = 3;
+  if(e.shape==='pentagon') sides = 5;
+  if(e.shape==='hexagon') sides = 6;
+  if(e.shape==='octagon') sides = 8;
+  if(e.shape==='dodecagon') sides = 12;
+  if(e.shape==='square') sides = 4;
+  // radius scale considers entity.width/height
+  const rad = radius * ( (e.width/36) || 1 );
+  const pts = buildRegularPolygon(cx, cy, sides, rad);
+  return {type:'poly', pts};
+}
+
+// test collision between two entities using hitboxes
+function entitiesCollide(a,b){
+  const A = getHitboxForEntity(a);
+  const B = getHitboxForEntity(b);
+  if(A.type === 'circle' && B.type === 'circle'){
+    const dx = A.x - B.x, dy = A.y - B.y;
+    return (dx*dx + dy*dy) <= (A.r + B.r)*(A.r + B.r);
+  } else if(A.type === 'circle' && B.type === 'poly'){
+    return circlePolygonIntersect(A, B.pts);
+  } else if(A.type === 'poly' && B.type === 'circle'){
+    return circlePolygonIntersect(B, A.pts);
+  } else {
+    return polygonsIntersect(A.pts, B.pts);
+  }
+}
+
+// melee configuration: which player roles are melee and which boss roles use melee
+const MELEE_PLAYERS = {"三角形刺客":true, "八邊形騎士":true};
+const MELEE_BOSSES = {"牡羊座":true, "巨蟹座":true, "獅子座":true, "天蠍座":true, "處女座":true};
+const MELEE_RANGE_MULT = 1.5; // attack reach multiplier
+
+// helper to build melee attack polygon in front of attacker
+
+function buildMeleeArea(attacker, reachMultiplier){
+  const cx = attacker.x + attacker.width/2;
+  const cy = attacker.y + attacker.height/2;
+  const base = 18 * (attacker.width/36 || 1);
+  const reach = base * (reachMultiplier || MELEE_RANGE_MULT) * 1.5;
+  const dir = attacker.facing || 1;
+  const angleCenter = dir>0 ? 0 : Math.PI; // facing right 0 rad, left pi rad
+  const arc = Math.PI/3; // 60 degree sector
+  const steps = 10;
+  const pts = [{x:cx,y:cy}];
+  for(let i=0;i<=steps;i++){
+    const a = angleCenter - arc/2 + (arc*i/steps);
+    pts.push({x: cx + Math.cos(a)*reach, y: cy + Math.sin(a)*reach});
+  }
+  return pts;
+}
+
+
+// override basic attack to support melee classes: spawn projectile for ranged, melee test for melee
+function doBasicAttack(){
+  if(!player) return;
+  if(player.attackTimer > 0) return;
+  if(MELEE_PLAYERS[player.name]){
+    // melee: build melee polygon and test collision with boss
+    const pts = buildMeleeArea(player, MELEE_RANGE_MULT);
+    const bossHit = getHitboxForEntity(boss);
+    let hit = false;
+    if(bossHit.type === 'circle'){
+      // test circle-poly between boss circle and melee poly
+      if(circlePolygonIntersect(bossHit, pts)) hit = true;
+    } else {
+      if(polygonsIntersect(pts, bossHit.pts)) hit = true;
+    }
+    if(hit){
+      boss.hp -= player.cfg.attack.dmg;
+      spawnParticles({x: boss.x, y: boss.y, count:10, color:'#8f8'});
+      addShake(1.8); flashHit(0.2);
+      log(`${player.name} 近戰命中 Boss -${Math.round(player.cfg.attack.dmg)}`);
+    } else {
+      // swing missed - small particle
+      spawnParticles({x: player.x + player.width/2 + (player.facing||1)*40, y: player.y+player.height/2, count:6, color:'#ccc', speed:100, life:0.3});
+      log(`${player.name} 近戰揮空`);
+    }
+  } else {
+    // ranged - keep projectile behavior
+    const ang = Math.atan2((boss.y+boss.height/2)-(player.y+player.height/2),(boss.x+boss.width/2)-(player.x+player.width/2));
+    spawnProjectile({x:player.x+player.width/2,y:player.y+player.height/2,vx:Math.cos(ang)*520,vy:Math.sin(ang)*520,dmg:player.cfg.attack.dmg,owner:player,life:1.6,tag:'player_basic'});
+  }
+  player.attackTimer = player.cfg.attack.cd;
+  inputState.lastAttackTime = performance.now();
+}
+
+// replace boss melee hit application inside update: We'll monkey-patch updateEntity to perform melee damage for bosses
+const _orig_updateEntity = typeof updateEntity === 'function' ? updateEntity : null;
+function updateEntity(e, dt, isPlayer){
+  // call original for movement/physics where available
+  if(_orig_updateEntity) _orig_updateEntity(e, dt, isPlayer);
+  // additional boss melee logic: when boss is in melee state and close, perform area test instead of direct HP reduction
+  if(!isPlayer && MELEE_BOSSES[e.name]){
+    // detect if boss is in melee scenario: if boss.aiState === 'melee' and facing player and close
+    try{
+      const dx = player.x - e.x;
+      const dist = Math.abs(dx);
+      if(e.aiState === 'melee' && dist < e.cfg.attack.range + 60){
+        // build boss melee area
+        const meleePts = buildMeleeArea(e, MELEE_RANGE_MULT);
+        // test against player
+        const playerHit = getHitboxForEntity(player);
+        let hit = false;
+        if(playerHit.type === 'circle'){
+          if(circlePolygonIntersect(playerHit, meleePts)) hit = true;
+        } else {
+          if(polygonsIntersect(meleePts, playerHit.pts)) hit = true;
+        }
+        if(hit){
+          // apply boss attack damage with cooldown handling
+          if(e.attackTimer <= 0){
+            player.hp -= e.cfg.attack.dmg;
+            e.attackTimer = e.cfg.attack.cd * (e.attackCooldownMod || 1);
+            addShake(1.6); flashHit(0.18);
+            spawnParticles({x:player.x, y:player.y, count:10, color:'#f66'});
+            log(`${e.name} 近戰命中 玩家 -${Math.round(e.cfg.attack.dmg)}`);
+          }
+        }
+      }
+    }catch(err){ /* ignore if player/boss not ready */ }
+  }
+}
+// --- END injected code ---
+/* duplicate doBasicAttack removed to prevent conflicts */
+
+// --- Loop ---
+let effects = [];
+function loop(ts){
+  if(!gameRunning) return;
+  const dt = Math.min(0.05, (ts - last)/1000); last = ts;
+  inputState.jumpBuffer = Math.max(0, inputState.jumpBuffer - dt);
+  inputState.coyoteTime = Math.max(0, inputState.coyoteTime - dt);
+  update(dt); draw(dt);
+  requestAnimationFrame(loop);
+}
+
+// --- Update ---
+function update(dt){
+  if(!player || !boss) return;
+  updateEntity(player,dt,true); updateEntity(boss,dt,false);
+  player.attackTimer = Math.max(0, (player.attackTimer||0) - dt);
+  boss.attackTimer = Math.max(0, (boss.attackTimer||0) - dt);
+
+  // basic player auto-attack if mouse down (desktop)
+  if(mouse.down) doBasicAttack();
+
+  // boss AI simple
+  boss.aiTimer += dt; boss.skill.cooldown = Math.max(0, boss.skill.cooldown - dt); boss.ult.cooldown = Math.max(0, boss.ult.cooldown - dt);
+  const berserk = boss.hp < boss.maxHp * 0.32; boss.attackCooldownMod = berserk ? 0.6 : 1;
+  const dx = player.x - boss.x; const dist = Math.abs(dx);
+  if(dist > 420) boss.aiState = 'approach'; else if(dist > 180) boss.aiState = 'ranged'; else boss.aiState = 'melee';
+
+  if(boss.aiState === 'approach'){
+    boss.facing = Math.sign(dx) || 1;
+    const targetVx = Math.sign(dx) * boss.cfg.speed * 0.6;
+    boss.vx += (targetVx - boss.vx) * Math.min(1, 8 * dt);
+    if(boss.skill.cooldown <= 0 && Math.random() < 0.02 && boss.mp >= 12){
+      boss.mp -= 12; boss.skill.cooldown = boss.cfg.skill.cd || 10;
+      const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
+      spawnProjectile({ x: boss.x, y: boss.y - 6, vx: Math.cos(ang)*280, vy: Math.sin(ang)*280, dmg: boss.cfg.skill.dmg||36, owner: boss, life:2.5 });
+      log(`${boss.name} 遠距發射`);
+    }
+  } else if(boss.aiState === 'ranged'){
+    boss.facing = (dx>0)?1:-1;
+    const targetVx = Math.sign(-dx) * boss.cfg.speed * 0.4;
+    boss.vx += (targetVx - boss.vx) * Math.min(1, 6 * dt);
+    if(boss.attackTimer <= 0){
+      const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
+      spawnProjectile({ x: boss.x, y: boss.y-6, vx: Math.cos(ang)*320, vy: Math.sin(ang)*320, dmg: boss.cfg.attack.dmg, owner: boss, life:2, tag:'boss_basic' });
+      boss.attackTimer = boss.cfg.attack.cd * boss.attackCooldownMod;
+    }
+  } else if(boss.aiState === 'melee'){
+    boss.facing = (dx>0)?1:-1;
+    const targetVx = Math.sign(dx) * boss.cfg.speed * 1.0;
+    boss.vx += (targetVx - boss.vx) * Math.min(1, 12 * dt);
+    if(boss.skill.cooldown <= 0 && Math.random() < 0.015){
+      boss.skill.cooldown = boss.cfg.skill.cd || 10;
+      const dir = Math.sign(dx) || 1;
+      boss.vx = dir * boss.cfg.speed * 3.2;
+      boss.vy = -boss.cfg.jumpPower * (JUMP_MULT*0.45);
+      spawnParticles({x: boss.x, y: boss.y, count:18, color:'#f90', speed:260, life:0.5, size:2});
+      addShake(4); flashHit(0.25);
+      log(`${boss.name} 使用 ${boss.cfg.skill.name}`);
+    }
+    if(boss.attackTimer <= 0 && Math.abs(dx) < boss.cfg.attack.range + 18){
+      player.hp -= boss.cfg.attack.dmg * (boss.attackCooldownMod || 1);
+      boss.attackTimer = boss.cfg.attack.cd * boss.attackCooldownMod;
+      addShake(1.2); flashHit(0.18);
+      spawnParticles({x: player.x, y: player.y, count:10, color:'#c44', speed:160, life:0.45, size:2});
+      log(`${boss.name} 近戰命中 -${Math.round(boss.cfg.attack.dmg*(boss.attackCooldownMod||1))}`);
+    }
+  }
+
+  // boss ult occasional
+  if(boss.ult.cooldown <= 0 && boss.hp < boss.maxHp * 0.6 && Math.random() < 0.009){
+    boss.ult.cooldown = boss.cfg.ult.cd || 30;
+    log(`${boss.name} 施放 大招 ${boss.cfg.ult.name}`);
+    if(boss.cfg.ult.dmgPerSec){
+      const aoe = {type:'ultAoE', x: boss.x, y: boss.y, life: boss.cfg.ult.duration||3, dps: boss.cfg.ult.dmgPerSec};
+      effects.push(aoe); addShake(6); flashHit(0.5);
+    } else if(boss.cfg.ult.count){
+      for(let i=0;i<(boss.cfg.ult.count||5);i++){ const ang = Math.atan2(player.y-boss.y,player.x-boss.x) + (i-(boss.cfg.ult.count-1)/2)*0.25; spawnProjectile({x:boss.x,y:boss.y,vx:Math.cos(ang)*260,vy:Math.sin(ang)*260,dmg:boss.cfg.ult.dmg||60,owner:boss,life:2,tag:'boss_ult'}); }
+      addShake(5); flashHit(0.45);
+    } else {
+      player.hp -= boss.cfg.ult.dmg||120; addShake(6); flashHit(0.6); spawnParticles({x:player.x,y:player.y,count:26,color:'#f33',speed:300,life:0.75,size:3});
+    }
+  }
+
+  // projectiles update & collisions
+  for(let i=activeProjectiles.length-1;i>=0;i--){
+    const p = activeProjectiles[i];
+    if(!p.alive){ activeProjectiles.splice(i,1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if(p.x < -40 || p.x > WIDTH+40 || p.y < -40 || p.y > HEIGHT+40 || p.life <= 0){ p.alive=false; projPool.release(p); activeProjectiles.splice(i,1); continue; }
+    const target = (p.owner === player) ? boss : player;
+    const tx = target.x + target.width/2, ty = target.y + target.height/2;
+    const distp = Math.hypot(p.x - tx, p.y - ty);
+    if(distp < (p.radius + 20)){
+      target.hp -= p.dmg; p.alive=false; projPool.release(p); activeProjectiles.splice(i,1);
+      addShake(0.9); flashHit(0.18); spawnParticles({x:p.x,y:p.y,count:10,color:(p.owner===player? '#8f8':'#f88'),speed:140,life:0.45,size:2});
+      log(`${target.name} 被投射物命中 -${Math.round(p.dmg)}`);
+    }
+  }
+
+  // particles update
+  for(let i=activeParticles.length-1;i>=0;i--){
+    const pp = activeParticles[i];
+    pp.x += pp.vx * dt; pp.y += pp.vy * dt; pp.vy += GRAVITY * 0.0005 * dt; pp.life -= dt;
+    if(pp.life <= 0){ pp.alive=false; particlePool.release(pp); activeParticles.splice(i,1); }
+  }
+
+  // effects processing
+  for(let i=effects.length-1;i>=0;i--){
+    const e = effects[i]; e.life -= dt;
+    if(e.type === 'ultAoE'){ if(Math.abs(player.x - e.x) < 160) player.hp -= e.dps * dt; }
+    if(e.type === 'minion'){
+      e.x += (Math.random()*2-1) * 40 * dt;
+      if(Math.abs(e.x - boss.x) < 32 && e.life > 0){ boss.hp -= e.dmg * dt; spawnParticles({x:boss.x,y:boss.y,count:2,color:'#8ff',speed:60,life:0.2,size:1}); }
+    }
+    if(e.life <= 0) effects.splice(i,1);
+  }
+
+  // regen & UI
+  player.mp = Math.min(player.maxMp, player.mp + 12*dt);
+  document.getElementById('playerHP').style.width = Math.max(0, player.hp/player.maxHp*100) + '%';
+  document.getElementById('playerMP').style.width = Math.max(0, player.mp/player.maxMp*100) + '%';
+  document.getElementById('bossHP').style.width = Math.max(0, boss.hp/boss.maxHp*100) + '%';
+  document.getElementById('bossMP').style.width = Math.max(0, boss.mp/boss.maxMp*100) + '%';
+
+  if(player.hp <= 0){ log('你輸了'); onEnd(false); }
+  if(boss.hp <= 0){ log('你贏了'); onEnd(true); }
+}
+
+// movement & physics for entity
+function updateEntity(e, dt, isPlayer){
+  if(!e) return;
+  e.attackTimer = Math.max(0, (e.attackTimer||0) - dt);
+  e.skill.cooldown = Math.max(0, e.skill.cooldown - dt);
+  e.ult.cooldown = Math.max(0, e.ult.cooldown - dt);
+
+  if(isPlayer){
+    let mx = 0; if(keys['a']) mx -= 1; if(keys['d']) mx += 1;
+    const targetVx = mx * e.cfg.speed;
+    e.vx += (targetVx - e.vx) * Math.min(1, 18 * dt);
+    e.facing = (mx !== 0) ? mx : e.facing;
+
+    const onGround = (e.y + e.height >= GROUND_Y - 0.1);
+    if(onGround) inputState.coyoteTime = 0.14; else inputState.coyoteTime = Math.max(0, inputState.coyoteTime - dt);
+
+    if(inputState.jumpBuffer > 0 && inputState.coyoteTime > 0 && e.jumps < e.cfg.maxJumps){
+      e.vy = -e.cfg.jumpPower * JUMP_MULT;
+      e.jumps++;
+      inputState.jumpBuffer = 0; inputState.coyoteTime = 0;
+      spawnParticles({x: e.x+e.width/2, y: e.y+e.height, count:10, color:'#88f', speed:200, life:0.38, size:2});
+      e.visual.squash = -0.18;
+    }
+
+    if(!keys[' '] && e.vy < 0){ e.vy += GRAVITY * dt * 0.78; }
+
+    if(mx === 0 && onGround){ e.vx *= 0.88; if(Math.abs(e.vx) < 1) e.vx = 0; }
+
+    e.visual.bob += (Math.abs(e.vx) / 200) * dt * 6;
+    e.visual.squash += (0 - e.visual.squash) * Math.min(1, 6 * dt);
+  } else {
+    e.visual.bob += 0.5 * dt;
+  }
+
+  e.vy += GRAVITY * dt;
+  e.x += e.vx * dt;
+  e.y += e.vy * dt;
+
+  if(e.y + e.height >= GROUND_Y){
+    if(e.vy > 0){
+      if(e.vy > 120) spawnParticles({x: e.x + e.width/2, y: GROUND_Y, count:6, color:'#666', speed:120, life:0.35, size:2});
+      e.visual.squash = 0.22;
+    }
+    e.y = GROUND_Y - e.height; e.vy = 0; e.jumps = 0;
+  }
+
+  e.x = Math.max(6, Math.min(WIDTH - e.width - 6, e.x));
+}
+
+// --- Skills: per-character implementations ---
+function tryUseSkill(entity){
+  if(!entity) return;
+  if(entity.skill.phase !== 'ready') return;
+  entity.skill.phase = 'active';
+  const name = entity.name;
+  log(`${name} 使用 Q 技能`);
+  switch(name){
+    case '一條線':
+      for(let i=0;i<4;i++){ effects.push({type:'minion', x:entity.x + (i-1.5)*20, y:entity.y, life:5, dmg:6}); spawnParticles({x:entity.x+(i-1.5)*20,y:entity.y,count:6,color:'#8ff'}); }
+      entity.skill.cooldown = 8; setTimeout(()=>{ entity.skill.phase='ready'; }, 8000); break;
+    case '三角形刺客':
+      for(let i=0;i<3;i++){ setTimeout(()=>{ const ang = Math.atan2(boss.y-entity.y,boss.x-entity.x); spawnProjectile({x:entity.x+entity.width/2,y:entity.y+entity.height/2,vx:Math.cos(ang)*780,vy:Math.sin(ang)*780,dmg:entity.cfg.attack.dmg,owner:entity,life:0.9,tag:'assassin'}); spawnParticles({x:entity.x,y:entity.y,count:8,color:'#ffd'}); }, i*120); }
+      boss._markedByAssassin = performance.now() + 1600;
+      entity.skill.cooldown = 6; setTimeout(()=>{ entity.skill.phase='ready'; },6000); break;
+    case '四邊形戰士':
+      effects.push({type:'box', x:Math.min(WIDTH-60, entity.x + (entity.facing>0?120:-120)), y:GROUND_Y-28, life:6}); spawnParticles({x:entity.x,y:GROUND_Y-10,count:10,color:'#b88'});
+      entity.skill.cooldown = 10; setTimeout(()=>{ entity.skill.phase='ready'; },10000); break;
+    case '五邊形法師':
+      for(let i=0;i<5;i++){ const ang = Math.atan2(boss.y-entity.y,boss.x-entity.x) + (i-2)*0.12; spawnProjectile({x:entity.x+entity.width/2,y:entity.y+entity.height/2,vx:Math.cos(ang)*420,vy:Math.sin(ang)*420,dmg:20,owner:entity,life:2,tag:'freeze'}); }
+      entity.skill.cooldown = 7; setTimeout(()=>{ entity.skill.phase='ready'; },7000); break;
+    case '六邊形遊俠':
+      const ang = Math.atan2(boss.y-entity.y,boss.x-entity.x); spawnProjectile({x:entity.x+entity.width/2,y:entity.y+entity.height/2,vx:Math.cos(ang)*920,vy:Math.sin(ang)*920,dmg:entity.cfg.attack.dmg*1.2,owner:entity,life:1.2,tag:'pierce'});
+      entity.skill.cooldown = 5; setTimeout(()=>{ entity.skill.phase='ready'; },5000); break;
+    case '八邊形騎士':
+      if(Math.abs(entity.x - boss.x) < 140){ boss.vx += (entity.facing||1)*160; boss.hp -= 12; spawnParticles({x:boss.x,y:boss.y,count:12,color:'#ff8'}); }
+      entity.skill.cooldown = 8; setTimeout(()=>{ entity.skill.phase='ready'; },8000); break;
+    case '十二邊形':
+      spawnParticles({x:entity.x,y:entity.y,count:30,color:'#8ff'}); if(Math.abs(entity.x - boss.x) < 220) boss.hp -= 40;
+      entity.skill.cooldown = 9; setTimeout(()=>{ entity.skill.phase='ready'; },9000); break;
+    case '圓形術士':
+      effects.push({type:'vortex', x:boss.x, y:boss.y, life:4, pull:80, dps:18}); spawnParticles({x:boss.x,y:boss.y,count:40,color:'#4bf'});
+      entity.skill.cooldown = 12; setTimeout(()=>{ entity.skill.phase='ready'; },12000); break;
+    default:
+      entity.skill.cooldown = 6; setTimeout(()=>{ entity.skill.phase='ready'; },6000); break;
+  }
+}
+
+function tryUseUlt(entity){
+  if(!entity) return;
+  if(entity.ult.phase !== 'ready') return;
+  entity.ult.phase = 'active';
+  const name = entity.name;
+  log(`${name} 使用 大招`);
+  switch(name){
+    case '一條線':
+      spawnParticles({x:boss.x,y:boss.y,count:90,color:'#ffb',speed:420,life:1.2}); if(Math.abs(entity.x - boss.x) < 320) boss.hp -= 220;
+      entity.ult.cooldown = 30; setTimeout(()=>{ entity.ult.phase='ready'; },30000); break;
+    case '三角形刺客':
+      entity._stealthUntil = performance.now() + 2000; entity._assassinateBuff = true; spawnParticles({x:entity.x,y:entity.y,count:30,color:'#333'});
+      entity.ult.cooldown = 22; setTimeout(()=>{ entity.ult.phase='ready'; entity._assassinateBuff=false; },22000); break;
+    case '四邊形戰士':
+      entity._shieldUntil = performance.now() + 5000; spawnParticles({x:entity.x,y:entity.y,count:40,color:'#afa'});
+      entity.ult.cooldown = 26; setTimeout(()=>{ entity.ult.phase='ready'; },26000); break;
+    case '五邊形法師':
+      for(let t=0;t<3;t++){ setTimeout(()=>{ for(let i=0;i<6;i++){ const ang = Math.random()*Math.PI*2; const rx = boss.x + Math.cos(ang)*(80+Math.random()*140); const ry = boss.y + Math.sin(ang)*(40+Math.random()*80); spawnParticles({x:rx,y:ry,count:18,color:'#9ef'}); if(Math.hypot(player.x-rx,player.y-ry)<80) player.hp -= 22; if(Math.hypot(boss.x-rx,boss.y-ry)<120) boss.hp -= 40; } }, t*420); }
+      entity.ult.cooldown = 28; setTimeout(()=>{ entity.ult.phase='ready'; },28000); break;
+    case '六邊形遊俠':
+      for(let i=0;i<10;i++){ const a = Math.atan2(boss.y-entity.y,boss.x-entity.x) + (i-5)*0.06; spawnProjectile({x:entity.x+entity.width/2,y:entity.y+entity.height/2,vx:Math.cos(a)*820,vy:Math.sin(a)*820,dmg:35,owner:entity,life:1.6,tag:'ult_arrow'}); }
+      entity.ult.cooldown = 24; setTimeout(()=>{ entity.ult.phase='ready'; },24000); break;
+    case '八邊形騎士':
+      { const dir = entity.facing||1; entity.vx = dir * entity.cfg.speed * 4; spawnParticles({x:entity.x,y:entity.y,count:30,color:'#ffb'}); if(Math.abs(entity.x - boss.x) < 160) boss.hp -= 140; entity.ult.cooldown = 26; setTimeout(()=>{ entity.ult.phase='ready'; },26000); } break;
+    case '十二邊形':
+      spawnParticles({x:boss.x,y:boss.y,count:100,color:'#8ff'}); if(Math.abs(entity.x - boss.x) < 320) boss.hp -= 260;
+      entity.ult.cooldown = 30; setTimeout(()=>{ entity.ult.phase='ready'; },30000); break;
+    case '圓形術士':
+      effects.push({type:'playerUltAoE', x:boss.x, y:boss.y, life:3, dps:80}); spawnParticles({x:boss.x,y:boss.y,count:80,color:'#4bf'});
+      entity.ult.cooldown = 34; setTimeout(()=>{ entity.ult.phase='ready'; },34000); break;
+    default:
+      entity.ult.cooldown = 20; setTimeout(()=>{ entity.ult.phase='ready'; },20000); break;
+  }
+}
+
+// --- End handling ---
+function onEnd(playerWon){ gameRunning=false; addShake(6); flashHit(0.9); setTimeout(()=>{ document.getElementById('gameUI').style.display='none'; document.getElementById('startScreen').style.display='flex'; attackBtns.style.display='none'; }, 900); if(playerWon) log('你贏了'); else log('你輸了'); }
+
+// --- Draw ---
+function draw(dt){
+  screenShake.intensity = Math.max(0, screenShake.intensity - screenShake.decay * dt);
+  hitFlash.alpha = Math.max(0, hitFlash.alpha - hitFlash.decay * dt);
+  const sx = (Math.random()*2-1) * screenShake.intensity;
+  const sy = (Math.random()*2-1) * screenShake.intensity * 0.6;
+  ctx.save(); ctx.clearRect(0,0,WIDTH,HEIGHT); ctx.translate(sx,sy);
+  const g = ctx.createLinearGradient(0,0,0,HEIGHT); g.addColorStop(0,'#eaf3ff'); g.addColorStop(1,'#dbeeff'); ctx.fillStyle=g; ctx.fillRect(0,0,WIDTH,HEIGHT);
+  ctx.fillStyle = "#f5f5f5"; ctx.fillRect(0, GROUND_Y, WIDTH, HEIGHT - GROUND_Y);
+  activeProjectiles.forEach(p=>{ ctx.beginPath(); ctx.fillStyle = (p.owner===player)? '#2a2' : '#a22'; ctx.arc(p.x,p.y,p.radius,0,Math.PI*2); ctx.fill(); });
+  activeParticles.forEach(pp=>{ ctx.beginPath(); ctx.globalAlpha = Math.max(0, Math.min(1, pp.life*1.6)); ctx.fillStyle = pp.color; ctx.arc(pp.x,pp.y,pp.size,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1; });
+  effects.forEach(e=>{ if(e.type==='box'){ ctx.save(); ctx.fillStyle='#b88'; ctx.fillRect(e.x-18,e.y-18,36,36); ctx.restore(); } if(e.type==='vortex'){ ctx.save(); ctx.beginPath(); ctx.strokeStyle='#4bf'; ctx.arc(e.x,e.y,40*(e.life/4+0.2),0,Math.PI*2); ctx.stroke(); ctx.restore(); } if(e.type==='ultAoE' || e.type==='playerUltAoE'){ ctx.save(); ctx.globalAlpha=0.12; ctx.fillStyle = (e.type==='playerUltAoE'?'#4bf':'#fdb'); ctx.beginPath(); ctx.arc(e.x,e.y,160,0,Math.PI*2); ctx.fill(); ctx.restore(); } });
+  drawEntity(boss); drawEntity(player);
+  ctx.restore();
+  const overlay = document.getElementById('introScreen');
+  if(overlay) overlay.style.display = window.introVisible ? 'block' : overlay.style.display;
+}
+
+// draw entity with squash/stretch, no rolling
+function drawEntity(e){
+  if(!e) return;
+  ctx.save();
+  const cx = e.x + e.width/2, cy = e.y + e.height/2;
+  const bobOffset = Math.sin(e.visual.bob || 0) * 2;
+  ctx.translate(cx, cy + bobOffset);
+  const sq = 1 - (e.visual.squash || 0);
+  const sx = 1 + ((e.visual.squash || 0) * 0.25);
+  const sy = sq;
+  ctx.scale(e.facing * sx, sy);
+  ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+  const size = 18;
+  if(e.shape === 'triangle_r'){ ctx.beginPath(); ctx.moveTo(size, 0); ctx.lineTo(-size, -size); ctx.lineTo(-size, size); ctx.closePath(); ctx.stroke(); }
+  else if(e.shape === 'triangle'){ ctx.beginPath(); ctx.moveTo(0, -size); ctx.lineTo(size, size); ctx.lineTo(-size, size); ctx.closePath(); ctx.stroke(); }
+  else if(e.shape === 'square'){ ctx.beginPath(); ctx.rect(-size, -size, size*2, size*2); ctx.stroke(); }
+  else if(e.shape === 'pentagon' || e.shape === 'hexagon' || e.shape === 'octagon' || e.shape === 'dodecagon'){
+    let sides = 5; if(e.shape==='hexagon') sides=6; if(e.shape==='octagon') sides=8; if(e.shape==='dodecagon') sides=12;
+    ctx.beginPath(); for(let i=0;i<sides;i++){ const a=(Math.PI*2/sides)*i - Math.PI/2; const x=Math.cos(a)*size, y=Math.sin(a)*size; if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); } ctx.closePath(); ctx.stroke();
+  } else if(e.shape === 'circle'){ ctx.beginPath(); ctx.arc(0,0,size,0,Math.PI*2); ctx.stroke(); }
+  else if(e.shape === 'line'){ ctx.beginPath(); ctx.moveTo(-size,0); ctx.lineTo(size,0); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.rect(-size, -size, size*2, size*2); ctx.stroke(); }
+  ctx.restore();
+  // hp bar
+  const hpPct = Math.max(0, e.hp / e.maxHp);
+  const bx = e.x + e.width/2 - 36, by = e.y - 20;
+  ctx.save(); ctx.fillStyle = '#000'; ctx.fillRect(bx-1, by-1, 74, 10); ctx.fillStyle='#444'; ctx.fillRect(bx, by, 72, 8); ctx.fillStyle = '#d33'; ctx.fillRect(bx, by, Math.max(0, Math.floor(72 * hpPct)), 8); ctx.restore();
+}
+
+// --- Utility log ---
+function log(s){ const d=document.getElementById('log'); d.textContent = (new Date().toLocaleTimeString()) + ' — ' + s + '\\n' + d.textContent; }
+
+// --- Intro screen content & controls ---
+const roleDescriptions = {
+  "一條線": { attack:"基礎直線投射物，依攻擊力造成傷害。", q:"召喚小兵：召喚 4 個小兵持續攻擊 5 秒。", e:"金箍棒降臨：巨大金箍棒自上而下砸下，範圍高傷害。" },
+  "三角形刺客": { attack:"快速近距離投射，攻速較高。", q:"落雷三突：三次高速直線突刺。", e:"暗殺之影：隱身 2 秒，下一次攻擊造成暴擊。" },
+  "四邊形戰士": { attack:"穩定投射並具中等迴避。", q:"堆疊箱子：生成可阻擋投射物的箱子。", e:"收縮屏障：展開護盾 5 秒，減傷並傷害接近敵人。" },
+  "五邊形法師": { attack:"魔法彈，射程與威力均衡。", q:"冰霜法球：發射多枚冰球，命中減速。", e:"大範圍雷擊：連續三次落雷，範圍傷害高。" },
+  "六邊形遊俠": { attack:"高速投射物，遠距消耗佳。", q:"穿刺箭：高速穿透攻擊，穿透多敵。", e:"多重箭雨：大量穿透箭。"},
+  "八邊形騎士": { attack:"攻擊帶有衝擊，小範圍位移。", q:"盾擊：近距離推開並造成眩暈。", e:"騎士突擊：高速衝鋒並造成撞擊傷害。" },
+  "十二邊形": { attack:"中速魔法投射，偏控制。", q:"電磁脈衝：減速小範圍。", e:"強化電磁脈衝：大範圍高傷害電擊。" },
+  "圓形術士": { attack:"球形魔彈，射程遠。", q:"漩渦：吸引並造成持續傷害。", e:"深海怒濤：在目標位置生成持續高傷害水域。" }
+};
+const bossDescriptions = {
+  "牡羊座": { attack:"衝刺近戰傷害。", q:"衝鋒烈焰：衝刺並留下火焰。", e:"烈焰風暴：區域持續火焰傷害。" },
+  "雙子座": { attack:"快速能量箭。", q:"鏡像分身：生成幻影迷惑玩家。", e:"幻象風暴：發射多支能量箭並短暫眩暈。" },
+  "巨蟹座": { attack:"近距離鉗擊。", q:"巨螯重擊：強力夾擊。", e:"巖裂：地面裂開造成衝擊傷害。" },
+  "獅子座": { attack:"帶擊退效果的攻擊。", q:"王之咆哮：提升攻擊並震退玩家。", e:"榮耀突擊：強力衝擊大傷害。" },
+  "處女座": { attack:"遠程攻擊。", q:"淨化毒區：造成持續傷害區域。", e:"哈迪斯衝擊：暗能量爆炸。" },
+  "天蠍座": { attack:"快速毒刺射擊。", q:"毒刺連擊：發射毒刺。", e:"暗影突襲：多段高傷害。" },
+  "雙魚座": { attack:"水系打擊。", q:"魚尾鞭擊：範圍攻擊。", e:"深海怒濤：海嘯式攻擊。" },
+  "宙斯": { attack:"長距雷擊。", q:"雷擊：強力單體閃電。", e:"天降雷神：廣域雷電持續打擊。" }
+};
+
+let introVisible = false;
+function showIntroScreen(){
+  const intro = document.getElementById('introScreen');
+  const pName = document.getElementById('introPlayerName');
+  const bName = document.getElementById('introBossName');
+  const pDesc = document.getElementById('introPlayerDesc');
+  const bDesc = document.getElementById('introBossDesc');
+  const pc = document.getElementById('introPlayerCanvas').getContext('2d');
+  const bc = document.getElementById('introBossCanvas').getContext('2d');
+  const pname = pSel.value, bname = bSel.value;
+  pName.textContent = pname; bName.textContent = bname;
+  const pd = roleDescriptions[pname] || {attack:'', q:'', e:''};
+  const bd = bossDescriptions[bname] || {attack:'', q:'', e:''};
+  pDesc.innerHTML = '<strong>普攻：</strong>' + pd.attack + '<br><strong>Q：</strong>' + pd.q + '<br><strong>E：</strong>' + pd.e;
+  bDesc.innerHTML = '<strong>普攻：</strong>' + bd.attack + '<br><strong>Q：</strong>' + bd.q + '<br><strong>E：</strong>' + bd.e;
+  drawSmallIcon(pc, (characters[pname]||{}).shape || 'square');
+  drawSmallIcon(bc, (bosses[bname]||{}).shape || 'square');
+  intro.style.display = 'block'; introVisible = true;
+  window.introVisible = true;
+}
+function hideIntroAndStart(){ introVisible=false; window.introVisible=false; startGame(); }
+function hideIntroAndAbort(){ document.getElementById('introScreen').style.display='none'; introVisible=false; window.introVisible=false; }
+
+function drawSmallIcon(ctx, shape){
+  ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  ctx.save(); ctx.translate(ctx.canvas.width/2, ctx.canvas.height/2); ctx.strokeStyle='#fff'; ctx.lineWidth=4;
+  const size = 46;
+  if(shape==='triangle_r' || shape==='triangle'){ ctx.beginPath(); if(shape==='triangle_r'){ ctx.moveTo(size,0); ctx.lineTo(-size,-size); ctx.lineTo(-size,size); } else { ctx.moveTo(0,-size); ctx.lineTo(size,size); ctx.lineTo(-size,size); } ctx.closePath(); ctx.stroke(); }
+  else if(shape==='square'){ ctx.beginPath(); ctx.rect(-size,-size,size*2,size*2); ctx.stroke(); }
+  else if(shape==='pentagon' || shape==='hexagon' || shape==='octagon' || shape==='dodecagon'){ let sides=5; if(shape==='hexagon') sides=6; if(shape==='octagon') sides=8; if(shape==='dodecagon') sides=12; ctx.beginPath(); for(let i=0;i<sides;i++){ const a=(Math.PI*2/sides)*i - Math.PI/2; const x=Math.cos(a)*size, y=Math.sin(a)*size; if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); } ctx.closePath(); ctx.stroke(); }
+  else if(shape==='circle'){ ctx.beginPath(); ctx.arc(0,0,size,0,Math.PI*2); ctx.stroke(); }
+  else if(shape==='line'){ ctx.beginPath(); ctx.moveTo(-size,0); ctx.lineTo(size,0); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.rect(-size,-size,size*2,size*2); ctx.stroke(); }
+  ctx.restore();
+}
+
+// --- Simple click-to-attack for touch: also support keyboard handlers above ---
+canvas.addEventListener('click', (e)=>{ if(gameRunning) doBasicAttack(); });
+
+// --- Expose basic attack/spawn for buttons ---
+function attack(){ if(gameRunning) doBasicAttack(); }
+function skillQ(){ if(gameRunning) tryUseSkill(player); }
+function skillE(){ if(gameRunning) tryUseUlt(player); }
+
+// --- initial canvas hint ---
+ctx.fillStyle="#eaf3ff"; ctx.fillRect(0,0,WIDTH,HEIGHT); ctx.fillStyle="#000"; ctx.font="18px Arial"; ctx.textAlign="center"; ctx.fillText("按「開始遊戲」並查看介紹", WIDTH/2, HEIGHT/2);
+
+// --- Final: create zip link how to use is outside JS ---
+
+// For debugging: log intro items
+/* startup message suppressed */// --- Conditional Evolution Mode ---
+let evolutionOrder = ["一條線","三角形刺客","四邊形戰士","五邊形法師","六邊形遊俠","八邊形騎士","圓形術士"];
+let evolutionIndex = 0;
+let killCount = 0;
+const KILLS_PER_EVOLVE = 10;
+
+const _orig_onEnemyKilled = (typeof onEnemyKilled==='function')? onEnemyKilled : null;
+function onEnemyKilled(e){
+  if(_orig_onEnemyKilled) _orig_onEnemyKilled(e);
+  if(!window.EVOLUTION_MODE_ACTIVE) return;
+  killCount++;
+  if(killCount >= KILLS_PER_EVOLVE && evolutionIndex < evolutionOrder.length-1){
+    killCount = 0;
+    evolutionIndex++;
+    const nextRole = evolutionOrder[evolutionIndex];
+    if(characters[nextRole]){
+      const hpRatio = player.hp / player.cfg.hp.max;
+      player.name = nextRole;
+      player.cfg = JSON.parse(JSON.stringify(characters[nextRole]));
+      player.hp = player.cfg.hp.max * hpRatio;
+      player.shape = characters[nextRole].shape;
+      showIntroScreen();
+      log(`進化！你已成為 ${nextRole}`);
+    }
+    enemies.forEach(en=>{
+      en.cfg.hp.max *= 1.1;
+      en.hp *= 1.1;
+      if(en.cfg.attack) en.cfg.attack.dmg *= 1.1;
+    });
+  }
+}
+window.onEnemyKilled = onEnemyKilled;
+// --- End Conditional Evolution Mode ---
+
+// --- Mode Select Injection ---
+window.addEventListener('DOMContentLoaded', ()=>{
+  // create mode selection UI
+  const modeDiv = document.createElement('div');
+  modeDiv.id = 'modeSelect';
+  modeDiv.style.position='absolute';
+  modeDiv.style.top='50%';
+  modeDiv.style.left='50%';
+  modeDiv.style.transform='translate(-50%, -50%)';
+  modeDiv.style.textAlign='center';
+  modeDiv.innerHTML = `
+    <h2>選擇遊戲模式</h2>
+    <button id="normalModeBtn">普通模式</button>
+    <button id="evolutionModeBtn">進階模式</button>
+  `;
+  document.body.appendChild(modeDiv);
+
+  const startScreen = document.getElementById('startScreen');
+  if(startScreen) startScreen.style.display='none';
+
+  document.getElementById('normalModeBtn').onclick = ()=>{
+    modeDiv.style.display='none';
+    if(startScreen) startScreen.style.display='block';
+  };
+
+  document.getElementById('evolutionModeBtn').onclick = ()=>{
+    modeDiv.style.display='none';
+    if(startScreen) startScreen.style.display='none';
+    // set default player/boss and show intro to start evolution mode
+    setTimeout(()=>{
+      document.getElementById('playerSelect').value = "一條線";
+      document.getElementById('bossSelect').value = "牡羊座";
+      showIntroScreen();
+    },300);
+    window.EVOLUTION_MODE_ACTIVE = true;
+  };
+});
+
+</script>
+<script>
+
+// --- Challenge & Endless Mode Injection (v11) ---
+(function(){
+  function ensureModeButton(){
+    const modeDiv = document.getElementById('modeSelect');
+    if(!modeDiv){
+      const md = document.createElement('div'); md.id='modeSelect'; md.style.position='absolute'; md.style.top='10px'; md.style.left='10px'; md.style.zIndex=9999;
+      document.body.appendChild(md);
+    }
+    const container = document.getElementById('modeSelect');
+    if(container && !document.getElementById('challengeModeBtn')){
+      const btn = document.createElement('button'); btn.id='challengeModeBtn'; btn.textContent='挑戰/無盡模式'; btn.style.margin='6px';
+      container.appendChild(btn);
+      btn.addEventListener('click', ()=>{ showChallengeChoice(); });
+    }
+  }
+  function showChallengeChoice(){
+    if(window._modeDialogOpen) return; window._modeDialogOpen = true;
+    const ov = document.createElement('div'); ov.id='challengeChoice'; ov.style.position='fixed'; ov.style.inset='0'; ov.style.background='rgba(0,0,0,0.6)'; ov.style.display='flex'; ov.style.alignItems='center'; ov.style.justifyContent='center'; ov.style.zIndex=99999;
+    ov.innerHTML = `<div style="background:#0f1724;padding:18px;border-radius:8px;color:#e6eef8;text-align:center;">
+      <h3>選擇模式</h3>
+      <button id="startChallengeBtn" style="margin:6px">挑戰模式（5分鐘）</button>
+      <button id="startEndlessBtn" style="margin:6px">無盡波次模式</button><br><br>
+      <button id="cancelChoice" style="margin-top:8px">取消</button>
+    </div>`;
+    document.body.appendChild(ov);
+    document.getElementById('cancelChoice').onclick = ()=>ov.remove(); window._modeDialogOpen = false;
+    document.getElementById('startChallengeBtn').onclick = ()=>{ ov.remove(); window._modeDialogOpen = false; startChallengeMode(); document.getElementById('challengeModeBtn') && (document.getElementById('challengeModeBtn').disabled=true); document.getElementById('endlessModeBtn') && (document.getElementById('endlessModeBtn').disabled=true); };
+    document.getElementById('startEndlessBtn').onclick = ()=>{ ov.remove(); window._modeDialogOpen = false; startEndlessMode(); document.getElementById('challengeModeBtn') && (document.getElementById('challengeModeBtn').disabled=true); document.getElementById('endlessModeBtn') && (document.getElementById('endlessModeBtn').disabled=true); };
+  }
+
+  window._drones = [];
+  function spawnDrone(opts){
+    const o = Object.assign({x:900,y:GROUND_Y-30,vx:-60,vy:0,hp:10,maxHp:10,sz:12,type:'drone',reward:1}, opts||{});
+    window._drones.push(o);
+    return o;
+  }
+  function spawnBossDrone(wave){
+    const hp = 160 + wave*40;
+    spawnDrone({x:900, y:GROUND_Y-48, vx:-40, hp:hp, maxHp:hp, sz:28, type:'boss', reward:10});
+  }
+
+  window._gameModes = { mode: null, challenge: {timeLeft:300, difficultyTick:0, spawnRate:1.0, multiplier:1.0, kills:0, score:0}, endless: {wave:0, spawning:false, kills:0, score:0} };
+
+  const _orig_update = (typeof update === 'function') ? update : null;
+  const _orig_draw = (typeof draw === 'function') ? draw : null;
+
+  function updateWrapper(dt){
+    if(_orig_update) _orig_update(dt);
+    for(let i=window._drones.length-1;i>=0;i--){
+      const d = window._drones[i];
+      d.x += d.vx * dt; d.y += (d.vy||0) * dt;
+      if(d.y > GROUND_Y - d.sz) d.y = GROUND_Y - d.sz;
+      for(let j=activeProjectiles.length-1;j>=0;j--){
+        const p = activeProjectiles[j];
+        if(!p.alive) continue;
+        const dx = p.x - d.x, dy = p.y - d.y;
+        const dist2 = dx*dx + dy*dy;
+        const hitDist = (p.radius + d.sz);
+        if(dist2 < hitDist*hitDist){
+          d.hp -= p.dmg;
+          p.alive = false;
+          projPool.release(p);
+          activeProjectiles.splice(j,1);
+          spawnParticles({x:d.x,y:d.y,count:6,color:'#ff8',speed:120,life:0.4});
+        }
+      }
+      const px = player.x + player.width/2;
+      if(d.x < px + 32 && d.type !== 'dead'){
+        d._atkTimer = (d._atkTimer||0) - dt;
+        if(d._atkTimer <= 0){
+          d._atkTimer = 1.2;
+          player.hp -= Math.max(1, Math.round((d.type==='boss'?8:3) * (window._gameModes[window._gameModes.mode].difficultyMultiplier||1)));
+          addShake(0.8); flashHit(0.18);
+          log(`你被 ${d.type} 擊中 -${d.type==='boss'?8:3}`);
+        }
+      }
+      if(d.hp <= 0 && d.type !== 'dead'){
+        d.type = 'dead';
+        window._gameModes[window._gameModes.mode].kills++;
+        window._gameModes[window._gameModes.mode].score += d.reward;
+        setTimeout(()=>{
+          const idx = window._drones.indexOf(d);
+          if(idx>=0) window._drones.splice(idx,1);
+        }, 120);
+      }
+      if(d.x < -60){
+        const idx = window._drones.indexOf(d);
+        if(idx>=0) window._drones.splice(idx,1);
+      }
+    }
+
+    if(window._gameModes.mode === 'challenge'){
+      const c = window._gameModes.challenge;
+      c.timeLeft = Math.max(0, c.timeLeft - dt);
+      c.difficultyTick += dt;
+      if(c.difficultyTick >= 30){
+        c.difficultyTick = 0;
+        c.multiplier *= 1.12;
+        c.spawnRate *= 1.15;
+      }
+      if(Math.random() < 0.02 * c.spawnRate){
+        const baseHp = Math.round(8 * c.multiplier);
+        spawnDrone({x:900, y:GROUND_Y-28, vx: - (60 + Math.random()*60), hp: baseHp, maxHp: baseHp, sz:10 + Math.random()*6, reward:1});
+      }
+      if(c.timeLeft <= 0){
+        endChallengeMode();
+      }
+    } else if(window._gameModes.mode === 'endless'){
+      const e = window._gameModes.endless;
+      if(!e.spawning && window._drones.length === 0){
+        e.wave++;
+        e.spawning = true;
+        const count = 3 + Math.floor(e.wave * 0.9);
+        for(let i=0;i<count;i++){
+          setTimeout(()=>{
+            const hp = 8 + Math.floor(e.wave * 3);
+            spawnDrone({x:900 + Math.random()*120, y:GROUND_Y-28, vx: - (70 + Math.random()*40), hp: hp, maxHp: hp, sz:10 + Math.random()*6, reward:1});
+          }, i*220);
+        }
+        if(e.wave % 2 === 0){
+          setTimeout(()=> spawnBossDrone(e.wave), count*220 + 300);
+        }
+        setTimeout(()=>{ e.spawning = false; }, (count*220) + 800);
+      }
+    }
+  }
+
+  function drawWrapper(dt){
+    if(_orig_draw) _orig_draw(dt);
+    const ctxx = ctx;
+    if(!ctxx) return;
+    window._drones.forEach(d=>{
+      ctxx.save();
+      ctxx.beginPath();
+      if(d.type === 'boss'){ ctxx.fillStyle = '#922'; ctxx.strokeStyle='#300'; ctxx.lineWidth=2; ctxx.arc(d.x, d.y, d.sz, 0, Math.PI*2); ctxx.fill(); ctxx.stroke(); }
+      else { ctxx.fillStyle = '#b33'; ctxx.strokeStyle='#600'; ctxx.beginPath(); ctxx.arc(d.x,d.y,d.sz,0,Math.PI*2); ctxx.fill(); ctxx.stroke(); }
+      const pct = Math.max(0, d.hp / d.maxHp || 0);
+      ctxx.fillStyle = '#000'; ctxx.fillRect(d.x - d.sz, d.y - d.sz - 10, d.sz*2, 6);
+      ctxx.fillStyle = '#d33'; ctxx.fillRect(d.x - d.sz, d.y - d.sz - 10, d.sz*2 * pct, 6);
+      ctxx.restore();
+    });
+    const hudX = 12, hudY = 12;
+    ctxx.save(); ctxx.fillStyle='rgba(0,0,0,0.25)'; ctxx.fillRect(hudX-6, hudY-6, 260, 120);
+    ctxx.fillStyle='#cfe6ff'; ctxx.font='14px Arial';
+    if(window._gameModes.mode === 'challenge'){
+      const c = window._gameModes.challenge;
+      const mins = Math.floor(c.timeLeft/60); const secs = Math.floor(c.timeLeft%60).toString().padStart(2,'0');
+      ctxx.fillText(`挑戰模式 - 時間 ${mins}:${secs}`, hudX, hudY+14);
+      ctxx.fillText(`擊殺 ${c.kills || 0}  分數 ${c.score || 0}`, hudX, hudY+36);
+      ctxx.fillText(`難度倍率 ${(c.multiplier||1).toFixed(2)}  出怪速率 ${(c.spawnRate||1).toFixed(2)}`, hudX, hudY+58);
+      ctxx.fillText(`現場敵數 ${window._drones.length}`, hudX, hudY+80);
+    } else if(window._gameModes.mode === 'endless'){
+      const e = window._gameModes.endless;
+      ctxx.fillText(`無盡模式 - 波次 ${e.wave}`, hudX, hudY+14);
+      ctxx.fillText(`擊殺 ${e.kills || 0}  分數 ${e.score || 0}`, hudX, hudY+36);
+      ctxx.fillText(`現場敵數 ${window._drones.length}`, hudX, hudY+58);
+    }
+    ctxx.restore();
+  }
+
+  if(typeof window !== 'undefined'){
+    window._orig_update_global = _orig_update;
+    window._orig_draw_global = _orig_draw;
+    window.update = updateWrapper;
+    window.draw = drawWrapper;
+  }
+
+  function startChallengeMode(){ if(window._gameModes && window._gameModes.mode) return;  if(gameRunning) return; 
+    window._gameModes.mode = 'challenge';
+    window._gameModes.challenge.timeLeft = 300;
+    window._gameModes.challenge.difficultyTick = 0;
+    window._gameModes.challenge.spawnRate = 1.0;
+    window._gameModes.challenge.multiplier = 1.0;
+    window._gameModes.challenge.kills = 0;
+    window._gameModes.challenge.score = 0;
+    if(document.getElementById('startScreen')) document.getElementById('startScreen').style.display='none';
+    if(document.getElementById('gameUI')) document.getElementById('gameUI').style.display='block';
+    attackBtns.style.display='flex';
+    if(!player) player = makeEntity(characters['一條線'], '一條線', true);
+    if(!boss) boss = makeEntity(bosses['牡羊座'], '牡羊座', false);
+    activeProjectiles.length = 0; activeParticles.length = 0; effects.length = 0; window._drones.length = 0;
+    gameRunning = true; last = performance.now();
+    requestAnimationFrame(loop);
+  }
+  function endChallengeMode(){
+    gameRunning = false;
+    const c = window._gameModes.challenge;
+    const ov = document.createElement('div'); ov.style.position='fixed'; ov.style.inset='0'; ov.style.background='rgba(0,0,0,0.7)'; ov.style.display='flex'; ov.style.alignItems='center'; ov.style.justifyContent='center'; ov.style.zIndex=99999;
+    ov.innerHTML = `<div style="background:#08202a;color:#e6eef8;padding:18px;border-radius:8px;text-align:center;max-width:480px;">
+      <h2>挑戰結束</h2>
+      <p>擊殺：${c.kills} ，分數：${c.score}</p>
+      <button id="retryChallenge">再玩一次</button>
+      <button id="backToMenu" style="margin-left:8px">回主選單</button>
+    </div>`;
+    document.body.appendChild(ov);
+    document.getElementById('retryChallenge').onclick = ()=>{ ov.remove(); window._modeDialogOpen = false; startChallengeMode(); };
+    document.getElementById('backToMenu').onclick = ()=>{ ov.remove(); window._modeDialogOpen = false; window._gameModes.mode = null; document.getElementById('startScreen').style.display='flex'; attackBtns.style.display='none'; };
+  }
+
+  function startEndlessMode(){ if(window._gameModes && window._gameModes.mode) return;  if(gameRunning) return; 
+    window._gameModes.mode = 'endless';
+    window._gameModes.endless.wave = 0;
+    window._gameModes.endless.kills = 0;
+    window._gameModes.endless.score = 0;
+    if(document.getElementById('startScreen')) document.getElementById('startScreen').style.display='none';
+    if(document.getElementById('gameUI')) document.getElementById('gameUI').style.display='block';
+    attackBtns.style.display='flex';
+    if(!player) player = makeEntity(characters['一條線'], '一條線', true);
+    activeProjectiles.length = 0; activeParticles.length = 0; effects.length = 0; window._drones.length = 0;
+    gameRunning = true; last = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  window.startChallengeMode = startChallengeMode;
+  window.startEndlessMode = startEndlessMode;
+
+  window.addEventListener('load', ()=>{ setTimeout(ensureModeButton, 300); });
+})();
+
+</script>
+
+<script>
+// --- Pause & Return to Menu (v12) ---
+(function(){
+  function addPauseButton(){ if(document.getElementById('pauseBtn')) return;  if(document.getElementById('pauseBtn')) return; 
+    const btn=document.createElement('button');
+    btn.textContent='⚙️';
+    Object.assign(btn.style,{
+      position:'absolute',top:'8px',right:'8px',
+      fontSize:'20px',zIndex:9999,background:'rgba(0,0,0,0.4)',
+      color:'#fff',border:'none',borderRadius:'6px',padding:'4px 8px',display:'none'
+    });
+    btn.id='pauseBtn';
+    btn.onclick=showPauseMenu;
+    document.body.appendChild(btn);
+    // show pause hint
+    var ph = document.createElement('div'); ph.id='pauseHint'; ph.textContent='按 ESC 暫停 / 齒輪暫停'; Object.assign(ph.style,{position:'absolute',right:'56px',top:'12px',color:'#cfe6ff',fontSize:'13px',zIndex:9999}); document.body.appendChild(ph);
+  }
+  function showPauseMenu(){
+    gameRunning=false;
+    const ov=document.createElement('div');
+    Object.assign(ov.style,{
+      position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',
+      display:'flex',alignItems:'center',justifyContent:'center',
+      zIndex:99999
+    });
+    ov.innerHTML=`<div style="background:#0f1724;padding:18px;border-radius:8px;color:#e6eef8;text-align:center;">
+      <h3>暫停</h3>
+      <button id="resumeGame" style="margin:6px">繼續遊戲</button>
+      <button id="backMenu" style="margin:6px">回主選單</button>
+    </div>`;
+    document.body.appendChild(ov);
+    document.getElementById('resumeGame').onclick=()=>{ov.remove(); window._modeDialogOpen = false;resumeGame();};
+    document.getElementById('backMenu').onclick=()=>{ov.remove(); window._modeDialogOpen = false;returnToMenu();};
+  }
+  function resumeGame(){
+    gameRunning=true;
+    last=performance.now();
+    requestAnimationFrame(loop);
+  }
+  function returnToMenu(){
+    window._drones.length=0;
+    activeProjectiles.length=0;
+    activeParticles.length=0;
+    effects.length=0;
+    if(player){player.hp=player.maxHp;}
+    window._gameModes.mode=null;
+    document.getElementById('startScreen').style.display='flex';
+    document.getElementById('gameUI').style.display='none';
+    document.getElementById('pauseBtn').style.display='none';
+  }
+  const oldStartChallenge = window.startChallengeMode;
+  window.startChallengeMode = function(){
+    oldStartChallenge();
+    document.getElementById('pauseBtn').style.display='block';
+  };
+  const oldStartEndless = window.startEndlessMode;
+  window.startEndlessMode = function(){
+    oldStartEndless();
+    document.getElementById('pauseBtn').style.display='block';
+  };
+  window.addEventListener('load',()=>{setTimeout(addPauseButton,500);});
+})();
+</script>
+
+
+<script>
+// --- v13 Fix: Prevent multiple mode starts & colored HP/MP ---
+(function(){
+  const oldStartChallenge = window.startChallengeMode;
+  window.startChallengeMode = function(){
+    const choice = document.getElementById('challengeChoice');
+    if(choice) choice.remove();
+    const btn = document.getElementById('challengeModeBtn');
+    if(btn) btn.disabled = true;
+    if(window.gameRunning) return;
+    oldStartChallenge();
+  };
+  const oldStartEndless = window.startEndlessMode;
+  window.startEndlessMode = function(){
+    const choice = document.getElementById('challengeChoice');
+    if(choice) choice.remove();
+    const btn = document.getElementById('challengeModeBtn');
+    if(btn) btn.disabled = true;
+    if(window.gameRunning) return;
+    oldStartEndless();
+  };
+
+  // Hook draw UI to recolor HP and MP bars if present
+  if(typeof drawUI === 'function'){
+    const oldDrawUI = drawUI;
+    window.drawUI = function(){
+      oldDrawUI();
+      const ctxx = ctx;
+      if(!ctxx) return;
+      try{
+        if(player){
+          // Redraw HP bar in red
+          const hpPct = Math.max(0, player.hp / player.maxHp);
+          ctxx.fillStyle = '#e74c3c';
+          ctxx.fillRect(20, 20, 200 * hpPct, 12);
+          // MP bar in blue if exists
+          if(player.mp !== undefined && player.maxMp){
+            const mpPct = Math.max(0, player.mp / player.maxMp);
+            ctxx.fillStyle = '#3498db';
+            ctxx.fillRect(20, 40, 200 * mpPct, 12);
+          }
+        }
+      }catch(e){}
+    };
+  }
+})();
+</script>
+
+
+<script>
+// ensure HP/MP bars have correct classes and initial colors
+(function(){
+  function tagBars(){
+    const ids = [['playerHP','hp'],['playerMP','mp'],['bossHP','hp'],['bossMP','mp']];
+    ids.forEach(([id,cls])=>{
+      const el = document.getElementById(id);
+      if(el && !el.classList.contains(cls)) el.classList.add(cls);
+    });
+  }
+  if(document.readyState === 'complete' || document.readyState === 'interactive') tagBars(); else document.addEventListener('DOMContentLoaded', tagBars);
+})();
+</script>
+
+
+<script>
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape' || e.key === 'Esc'){ 
+    // toggle pause menu
+    const pb = document.getElementById('pauseBtn');
+    if(pb && pb.style.display !== 'none'){ 
+      // emulate click to open pause
+      pb.click();
+    }
+  }
+});
+</script>
+
+
+<script>
+function showEndOverlay(title, subtitle, callbackRetry){
+  gameRunning = false;
+  const ov=document.createElement('div');
+  Object.assign(ov.style,{position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:99999});
+  ov.innerHTML = `<div style="background:#08101a;color:#e6eef8;padding:18px;border-radius:8px;text-align:center;max-width:520px;">
+    <h2>${title}</h2><p>${subtitle}</p>
+    <button id="retryBtn">重試</button><button id="menuBtn" style="margin-left:8px">回主選單</button>
+  </div>`;
+  document.body.appendChild(ov);
+  document.getElementById('retryBtn').onclick = ()=>{ ov.remove(); if(typeof callbackRetry === 'function') callbackRetry(); };
+  document.getElementById('menuBtn').onclick = ()=>{ ov.remove(); document.getElementById('startScreen').style.display='flex'; document.getElementById('gameUI').style.display='none'; window._gameModes.mode=null; document.getElementById('challengeModeBtn') && (document.getElementById('challengeModeBtn').disabled=false); document.getElementById('endlessModeBtn') && (document.getElementById('endlessModeBtn').disabled=false); };
+}
+</script>
+
+
+<!-- Robust injected controls -->
+<script>
+(function(){
+  // create pause UI if missing
+  window.ensurePauseUI = function(){
+    if(document.getElementById('pauseBtn')) return;
+    const btn = document.createElement('button'); btn.id='pauseBtn'; btn.textContent='⚙️'; btn.title='暫停 (Esc)'; Object.assign(btn.style,{position:'fixed',right:'8px',top:'8px',zIndex:99999,fontSize:'18px',padding:'6px 8px',borderRadius:'6px',background:'rgba(0,0,0,0.45)',color:'#fff',border:'none',cursor:'pointer'});
+    document.body.appendChild(btn);
+    const hint = document.createElement('div'); hint.id='pauseHint'; hint.textContent='按 ESC 暫停 / 齒輪暫停'; Object.assign(hint.style,{position:'fixed',right:'56px',top:'12px',zIndex:99999,color:'#cfe6ff',fontSize:'13px'});
+    document.body.appendChild(hint);
+    btn.addEventListener('click', function(){ showPauseMenu(); });
+    // hide initially until mode started
+    btn.style.display='none';
+    hint.style.display='none';
+    window._pauseHintEl = hint;
+  };
+
+  window.showPauseMenu = function(){
+    if(window._inOverlay) return;
+    window._prevGameRunning = !!window.gameRunning;
+    window.gameRunning = false;
+    window._inOverlay = true;
+    const ov = document.createElement('div'); ov.id='pauseOverlay'; ov.style.position='fixed'; ov.style.inset='0'; ov.style.background='rgba(0,0,0,0.6)'; ov.style.display='flex'; ov.style.alignItems='center'; ov.style.justifyContent='center'; ov.style.zIndex='100000';
+    ov.innerHTML = `<div style="background:#0f1724;padding:18px;border-radius:8px;color:#e6eef8;text-align:center;"><h3>暫停</h3><div style="margin-top:8px"><button id="resumeBtn">繼續遊戲</button> <button id="backMenuBtn">回主選單</button></div></div>`;
+    document.body.appendChild(ov);
+    document.getElementById('resumeBtn').onclick = function(){ ov.remove(); window._inOverlay=false; window.gameRunning = !!window._prevGameRunning; if(window.gameRunning){ last = performance.now(); requestAnimationFrame(loop);} };
+    document.getElementById('backMenuBtn').onclick = function(){ ov.remove(); window._inOverlay=false; returnToMenu(); };
+  };
+
+  window.returnToMenu = function(){
+    try{ window.gameRunning = false; }catch(e){};
+    try{ window._drones = []; }catch(e){};
+    try{ if(typeof activeProjectiles !== 'undefined') activeProjectiles.length=0; }catch(e){};
+    try{ if(typeof activeParticles !== 'undefined') activeParticles.length=0; }catch(e){};
+    try{ if(typeof effects !== 'undefined') effects.length=0; }catch(e){};
+    try{ if(typeof player !== 'undefined' && player){ if(player.cfg && player.cfg.hp) player.hp = player.cfg.hp.max; else if(player.maxHp) player.hp = player.maxHp; } }catch(e){};
+    try{ window._gameModes = window._gameModes || {}; window._gameModes.mode = null; }catch(e){};
+    const ss = document.getElementById('startScreen'); if(ss) ss.style.display='flex';
+    const gu = document.getElementById('gameUI'); if(gu) gu.style.display='none';
+    const cb = document.getElementById('challengeModeBtn'); if(cb) cb.disabled=false;
+    const eb = document.getElementById('endlessModeBtn'); if(eb) eb.disabled=false;
+    const pb = document.getElementById('pauseBtn'); if(pb) pb.style.display='none';
+    if(window._pauseHintEl) window._pauseHintEl.style.display='none';
+    window._modeDialogOpen = false;
+  };
+
+  window.showEndOverlay = function(title, subtitle, retryCallback){
+    if(window._inOverlay) return;
+    window._inOverlay = true;
+    window.gameRunning = false;
+    const ov = document.createElement('div'); ov.className='end-overlay'; ov.style.position='fixed'; ov.style.inset='0'; ov.style.background='rgba(0,0,0,0.6)'; ov.style.display='flex'; ov.style.alignItems='center'; ov.style.justifyContent='center'; ov.style.zIndex='100000';
+    ov.innerHTML = `<div style="background:#08101a;color:#e6eef8;padding:18px;border-radius:10px;max-width:520px;text-align:center"><h2>${title}</h2><p style="margin:8px 0">${subtitle}</p><div><button id="retryMode">重試</button> <button id="menuMode">回主選單</button></div></div>`;
+    document.body.appendChild(ov);
+    document.getElementById('retryMode').onclick = function(){ ov.remove(); window._inOverlay=false; if(typeof retryCallback === 'function'){ retryCallback(); } };
+    document.getElementById('menuMode').onclick = function(){ ov.remove(); window._inOverlay=false; returnToMenu(); };
+  };
+
+  // ESC handler toggles pause menu if pause button visible
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' || e.key === 'Esc'){
+      const pb = document.getElementById('pauseBtn');
+      if(pb && pb.style.display !== 'none' && !window._inOverlay){ showPauseMenu(); }
+    }
+  });
+
+  // health watcher to show win/lose overlays - runs every RAF
+  requestAnimationFrame(function healthChecker(){
+    try{
+      if(typeof player !== 'undefined' && player && player.hp !== undefined){
+        if(player.hp <= 0 && !window._lastPlayerDead){
+          window._lastPlayerDead = true;
+          showEndOverlay('你敗北了','被擊敗', function(){ if(window._gameModes && window._gameModes.mode === 'challenge'){ startChallengeMode(); } else if(window._gameModes && window._gameModes.mode === 'endless'){ startEndlessMode(); } else { /* fallback */ returnToMenu(); } });
+        }
+      }
+      if(typeof boss !== 'undefined' && boss && boss.hp !== undefined){
+        if(boss.hp <= 0 && !window._lastBossDead){
+          window._lastBossDead = true;
+          showEndOverlay('你勝利了','擊敗 Boss', function(){ if(window._gameModes && window._gameModes.mode === 'challenge'){ startChallengeMode(); } else if(window._gameModes && window._gameModes.mode === 'endless'){ startEndlessMode(); } else { returnToMenu(); } });
+        }
+      }
+    }catch(e){}
+    requestAnimationFrame(healthChecker);
+  });
+
+  // ensure UI created on load
+  if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', function(){ ensurePauseUI(); }); } else { ensurePauseUI(); }
+})();
+</script>
+<!-- End injection -->
+
+</body>
+</html>
